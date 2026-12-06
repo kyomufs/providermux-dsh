@@ -110,6 +110,24 @@ function testCatalog() {
     assert.strictEqual(daemon.headers(true)['content-type'], 'application/json')
   })
 
+  check('gateway settings are live and the schema exposes them', () => {
+    // The Host only publishes Config fields marked volatile, and it updates
+    // the reference in place. A snapshot copied in apply() would therefore be
+    // accepted by the panel and then ignored until restart.
+    assert.strictEqual(daemon.Config.dict.base.meta.volatile, true)
+    assert.strictEqual(daemon.Config.dict.token.meta.volatile, true)
+    let base = 'http://gateway.example/'
+    let token = 'first'
+    daemon.configure({ base: { get: () => base }, token: { get: () => token } })
+    assert.strictEqual(daemon.baseURL(), 'http://gateway.example')
+    assert.strictEqual(daemon.token(), 'first')
+    base = 'https://other.example'
+    token = 'second'
+    assert.strictEqual(daemon.baseURL(), 'https://other.example')
+    assert.strictEqual(daemon.token(), 'second')
+    daemon.configure()
+  })
+
   check('every request is attributed', () => {
     // Attribution is part of the adapter contract and it is never suppressed.
     // The plain read is checked too: the catalog request is a request like any

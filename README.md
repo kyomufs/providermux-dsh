@@ -90,7 +90,10 @@ release.
 
 ## Configuration
 
-The plugin exposes two settings fields in the DSH plugin settings:
+Open **Plugins → providermux-dsh** in DSH. The plugin's page has a **Gateway**
+section with the two fields below and a Save button; the host validates the URL,
+writes the profile configuration, and the plugin reconnects with the new values
+without a harness restart.
 
 | Field | Purpose | Default |
 |---|---|---|
