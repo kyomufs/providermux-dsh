@@ -11,7 +11,14 @@
 // bypassing checks: the gateway does that, and duplicating its decisions here
 // would mean creating a second place where the same thing is done differently.
 
-const assert = require('node:assert')
+import assert from 'node:assert'
+import * as daemon from '../lib/daemon.js'
+import { parseSse } from '../lib/sse.js'
+import { createAdapter } from '../lib/adapter.js'
+import {
+  createStreamer, serializeMessages, serializeTools, buildBody, prepareImages,
+  imageRefsOf, requestTarget, providerRetryAfterMs, failureCode, refusalMessage,
+} from '../lib/stream.js'
 
 let passed = 0
 const failures = []
@@ -66,7 +73,6 @@ function frame(payload) {
 
 // drain collects the stream's events into an array.
 async function drain(response) {
-  const { parseSse } = require('../lib/sse.cjs')
   const out = []
   for await (const event of parseSse(response, undefined)) out.push(event)
   return out
@@ -94,14 +100,12 @@ function testCatalog() {
   })
 
   check('the communication module exports what is needed', () => {
-    const daemon = require('../lib/daemon.cjs')
-    for (const name of ['BASE', 'headers', 'listProviders', 'ping', 'modelMeta', 'rememberCatalog']) {
+    for (const name of ['baseURL', 'headers', 'listProviders', 'ping', 'modelMeta', 'rememberCatalog']) {
       assert.ok(name in daemon, `missing export ${name}`)
     }
   })
 
   check('headers are assembled on demand', () => {
-    const daemon = require('../lib/daemon.cjs')
     assert.strictEqual(daemon.headers(false)['content-type'], undefined)
     assert.strictEqual(daemon.headers(true)['content-type'], 'application/json')
   })
@@ -110,7 +114,6 @@ function testCatalog() {
     // Attribution is part of the adapter contract and it is never suppressed.
     // The plain read is checked too: the catalog request is a request like any
     // other, and it is the one that runs before anything else.
-    const daemon = require('../lib/daemon.cjs')
     for (const json of [false, true]) {
       const agent = daemon.headers(json)['user-agent']
       assert.ok(typeof agent === 'string' && agent.length > 0, 'no user-agent')
@@ -121,7 +124,6 @@ function testCatalog() {
   check('the catalog is remembered for the per-call lookup', () => {
     // One answer describes every model at once. The lookup that runs on every
     // request reads the cache instead of asking the gateway again.
-    const daemon = require('../lib/daemon.cjs')
     const byProvider = daemon.rememberCatalog({
       data: [
         { id: 'opencode/beam-free', name: 'Beam Free', context_length: 1048576 },
@@ -145,8 +147,6 @@ function testCatalog() {
 // --- adapter ---
 
 function testAdapter() {
-  const { createAdapter } = require('../lib/adapter.cjs')
-  const daemon = require('../lib/daemon.cjs')
 
   check('the adapter is created for its own provider', () => {
     assert.strictEqual(createAdapter(stubCtx, 'zenmux').providerInfo('zenmux').id, 'zenmux')
@@ -270,7 +270,6 @@ function testAdapter() {
 // --- refusals ---
 
 function testRefusal() {
-  const { providerRetryAfterMs, failureCode, refusalMessage, buildBody } = require('../lib/stream.cjs')
 
   check('the wait is read from both header forms', () => {
     assert.strictEqual(providerRetryAfterMs(new Headers({ 'retry-after-ms': '1500' })), 1500)
@@ -356,7 +355,6 @@ function testRefusal() {
 // --- the refusal on the wire ---
 
 async function testRefusalOnTheWire() {
-  const { createStreamer } = require('../lib/stream.cjs')
 
   // The retry scheduler looks for exactly providerRetryAfterMs on the failure
   // snapshot. The same value under any other name is invisible to it: the
@@ -435,7 +433,6 @@ async function testRefusalOnTheWire() {
 }
 
 async function testAdapterAsync() {
-  const { createAdapter } = require('../lib/adapter.cjs')
   const adapter = createAdapter(stubCtx, 'opencode')
 
 // An unfamiliar model is resolved with what is known about it, which may be
@@ -456,7 +453,6 @@ async function testAdapterAsync() {
 // --- message translation ---
 
 function testMessages() {
-  const { serializeMessages, serializeTools } = require('../lib/stream.cjs')
 
   check('the system part becomes a separate message', () => {
     const messages = serializeMessages([{ role: 'user', content: 'hello' }], 'instructions')
@@ -577,7 +573,6 @@ function testMessages() {
 // --- images on the wire ---
 
 async function testImagesOnTheWire() {
-  const { createStreamer } = require('../lib/stream.cjs')
 
   // The bytes live in the harness attachment service, and the request is built
   // from them. This checks the whole path a person's photo takes: the reference

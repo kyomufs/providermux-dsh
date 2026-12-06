@@ -1,8 +1,8 @@
 {
   "name": "providermux-dsh",
   "description": "providermux providers for DeepSeek Harness, through a providermux gateway. Every provider the daemon serves appears as its own route.",
-  "version": "1.2.0",
-  "type": "commonjs",
+  "version": "1.2.1",
+  "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": {
@@ -15,7 +15,7 @@
     "cordis.patch.yml"
   ],
   "scripts": {
-    "test": "node test/smoke.cjs"
+    "test": "node test/smoke.mjs"
   },
   "license": "MIT",
   "dsh": {
