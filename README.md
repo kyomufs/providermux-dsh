@@ -90,14 +90,28 @@ release.
 
 ## Configuration
 
-| Variable | Purpose | Default |
-|---|---|---|
-| `PROVIDERMUX_BASE` | gateway address, no path | `http://127.0.0.1:8787` |
-| `PROVIDERMUX_TOKEN` | token for `server` mode | empty |
+The plugin exposes two settings fields in the DSH plugin settings:
 
-`PROVIDERMUX_TOKEN` is a **different** secret from a provider key: a key opens
-access to the service, the token opens access to your gateway. An empty value is
-normal for `local` mode — nobody but this machine can reach a loopback listener.
+| Field | Purpose | Default |
+|---|---|---|
+| `base` | gateway address, no path | `http://127.0.0.1:8787` |
+| `token` | token for `server` mode | empty |
+
+Set `base` to the address shown in the gateway's network panel, for example
+`https://ai.example.com`; set `token` to the same value the gateway requires.
+Both are read at call time, so changing them does not need a gateway restart.
+
+For compatibility the environment variables below are used as defaults when the
+setting is empty:
+
+| Variable | Purpose |
+|---|---|
+| `PROVIDERMUX_BASE` | gateway address |
+| `PROVIDERMUX_TOKEN` | token for `server` mode |
+
+`token` is a **different** secret from a provider key: a key opens access to the
+service, the token opens access to your gateway. An empty value is normal for
+`local` mode — nobody but this machine can reach a loopback listener.
 
 The pre-rename `FREE_AI_ROUTER_BASE` and `FREE_AI_ROUTER_TOKEN` names are still
 read when the `PROVIDERMUX_*` variables are unset, so an existing service file
