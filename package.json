@@ -1,17 +1,21 @@
 {
   "name": "providermux-dsh",
   "description": "providermux providers for DeepSeek Harness, through a providermux gateway. Every provider the daemon serves appears as its own route.",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": {
       "default": "./lib/index.js"
     },
+    "./client": {
+      "default": "./client.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
+    "client.js",
     "cordis.patch.yml"
   ],
   "scripts": {
@@ -21,6 +25,14 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
     }
   },
   "peerDependencies": {
