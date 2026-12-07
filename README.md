@@ -90,10 +90,10 @@ release.
 
 ## Configuration
 
-Open **Plugins → providermux-dsh** in DSH. The plugin's page has a **Gateway**
-section with the two fields below and a Save button; the host validates the URL,
-writes the profile configuration, and the plugin reconnects with the new values
-without a harness restart.
+Open **Settings → ProviderMux** in DSH. The page has a **Gateway** card with the
+two fields below and a Save button; the host validates the URL, writes the
+profile configuration, and the plugin reconnects with the new values without a
+harness restart.
 
 | Field | Purpose | Default |
 |---|---|---|

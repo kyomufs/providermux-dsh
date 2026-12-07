@@ -1,10 +1,9 @@
-// The plugin page of providermux-dsh in the DSH Web client.
+// The settings surfaces of providermux-dsh in the DSH Web client.
 //
 // The host half exposes a Config section named after this package. This module
-// mounts an editor for that section into the plugin's own detail page, through
-// the keyed `plugins.bundle.config` slot. The values are read and written with
-// the client's ConfigForms service, so the host keeps ownership of validation
-// and the profile file.
+// mounts an editor for that section as its own Settings page. The values are
+// read and written with the client's ConfigForms service, so the host keeps
+// ownership of validation and the profile file.
 window.__ModuleLoader__.load({
   id: 'providermux-dsh',
   factory(require) {
@@ -15,13 +14,23 @@ window.__ModuleLoader__.load({
     const colors = {
       label: 'var(--dsw-alias-label-primary, inherit)',
       secondary: 'var(--dsw-alias-label-secondary, #6b7280)',
+      tertiary: 'var(--dsw-alias-label-tertiary, #6b7280)',
       border: 'var(--dsw-alias-border-l2, #d1d5db)',
       layer: 'var(--dsw-alias-bg-layer-1, transparent)',
+      card: 'var(--dsw-alias-settings-card-fill, transparent)',
+      cardBorder: 'var(--dsw-alias-settings-card-stroke, #e5e7eb)',
       error: 'var(--dsw-alias-state-error-primary, #dc2626)',
     }
 
     const styles = {
-      root: { display: 'flex', flexDirection: 'column', gap: '16px', margin: '20px 0' },
+      root: { display: 'flex', flexDirection: 'column', gap: '12px', maxWidth: '720px', paddingTop: '4px' },
+      title: { margin: 0, fontSize: '16px', lineHeight: '24px', fontWeight: 500, color: colors.label },
+      intro: { margin: 0, fontSize: '14px', lineHeight: '22px', color: colors.tertiary },
+      card: {
+        display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '4px',
+        padding: '16px', border: `0.5px solid ${colors.cardBorder}`,
+        background: colors.card, borderRadius: 'var(--dsw-radius-xl, 20px)',
+      },
       heading: { margin: 0, fontSize: '16px', fontWeight: 600, color: colors.label },
       hint: { margin: 0, fontSize: '13px', lineHeight: 1.5, color: colors.secondary },
       field: { display: 'flex', flexDirection: 'column', gap: '6px' },
@@ -67,8 +76,6 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (snapshot.status === 'ready') setDraft(draftOf(snapshot.value))
       }, [snapshot.status, snapshot.revision])
-
-      if (props.view !== 'page') return null
 
       if (snapshot.status === 'unavailable') {
         return h('p', { style: styles.error },
@@ -119,53 +126,84 @@ window.__ModuleLoader__.load({
 
       const disabled = saving || !snapshot.writable
 
-      return h('section', { style: styles.root, 'aria-label': 'providermux gateway' },
-        h('h3', { style: styles.heading }, 'Gateway'),
-        h('p', { style: styles.hint },
-          'Every provider this daemon serves becomes a route in the model selector. ',
-          'Point the plugin at the daemon, and put the daemon token here when it runs in server mode.'),
-        h('label', { style: styles.field },
-          h('span', { style: styles.label }, 'Base URL'),
-          h('input', {
-            style: styles.input, type: 'url', name: 'base', spellCheck: false,
-            value: draft.base, onChange: change('base'), disabled,
-            placeholder: 'http://127.0.0.1:8787', 'aria-label': 'providermux base URL',
-          }),
-          h('span', { style: styles.hint },
-            'For a remote daemon use its public origin, for example https://gateway.example.com.')),
-        h('label', { style: styles.field },
-          h('span', { style: styles.label }, 'Token'),
-          h('input', {
-            style: styles.input, type: 'password', name: 'token', autoComplete: 'off',
-            value: draft.token, onChange: change('token'), disabled,
-            placeholder: 'empty for a local daemon', 'aria-label': 'providermux token',
-          }),
-          h('span', { style: styles.hint },
-            'Required when the daemon runs in server mode. Stored in the profile configuration.')),
-        h('div', { style: styles.row },
-          h('button', {
-            style: disabled ? { ...styles.primary, opacity: 0.6, cursor: 'default' } : styles.primary,
-            type: 'button', onClick: save, disabled,
-          }, saving ? 'Saving…' : 'Save'),
-          h('button', { style: styles.button, type: 'button', onClick: reset, disabled },
-            'Reset'),
-          saved ? h('span', { style: styles.status }, 'Saved. The plugin reconnects with the new values.') : null),
-        snapshot.writable ? null : h('p', { style: styles.status },
-          'This profile is read-only, so the configuration cannot be changed here.'),
-        error === '' ? null : h('p', { style: styles.error, role: 'alert' }, error))
+      return h('section', { style: styles.root, 'aria-label': 'ProviderMux gateway settings' },
+        h('h2', { style: styles.title }, 'ProviderMux'),
+        h('p', { style: styles.intro },
+          'One gateway, every provider it serves. Each provider becomes its own route in the model selector.'),
+        h('div', { style: styles.card },
+          h('h3', { style: styles.heading }, 'Gateway'),
+          h('p', { style: styles.hint },
+            'Point the plugin at the daemon, and put the daemon token here when it runs in server mode.'),
+          h('label', { style: styles.field },
+            h('span', { style: styles.label }, 'Base URL'),
+            h('input', {
+              style: styles.input, type: 'url', name: 'base', spellCheck: false,
+              value: draft.base, onChange: change('base'), disabled,
+              placeholder: 'http://127.0.0.1:8787', 'aria-label': 'providermux base URL',
+            }),
+            h('span', { style: styles.hint },
+              'For a remote daemon use its public origin, for example https://gateway.example.com.')),
+          h('label', { style: styles.field },
+            h('span', { style: styles.label }, 'Token'),
+            h('input', {
+              style: styles.input, type: 'password', name: 'token', autoComplete: 'off',
+              value: draft.token, onChange: change('token'), disabled,
+              placeholder: 'empty for a local daemon', 'aria-label': 'providermux token',
+            }),
+            h('span', { style: styles.hint },
+              'Required when the daemon runs in server mode. Stored in the profile configuration.')),
+          h('div', { style: styles.row },
+            h('button', {
+              style: disabled ? { ...styles.primary, opacity: 0.6, cursor: 'default' } : styles.primary,
+              type: 'button', onClick: save, disabled,
+            }, saving ? 'Saving…' : 'Save'),
+            h('button', { style: styles.button, type: 'button', onClick: reset, disabled },
+              'Reset'),
+            saved ? h('span', { style: styles.status }, 'Saved. The plugin reconnects with the new values.') : null),
+          snapshot.writable ? null : h('p', { style: styles.status },
+            'This profile is read-only, so the configuration cannot be changed here.'),
+          error === '' ? null : h('p', { style: styles.error, role: 'alert' }, error)))
+    }
+
+    // Navigation glyph for the Settings page: one gateway node feeding routes.
+    function ProvidermuxIcon(props) {
+      const size = props.size ?? 16
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 16 16', fill: 'none',
+        'aria-hidden': true, focusable: false,
+      },
+      h('circle', { cx: 8, cy: 8, r: 2.6, stroke: 'currentColor', strokeWidth: 1.4 }),
+      h('path', {
+        d: 'M6.2 6.2 3.2 3.2M9.8 6.2l3-3M8 10.6v3.2',
+        stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round',
+      }),
+      h('circle', { cx: 3, cy: 3, r: 1.3, fill: 'currentColor' }),
+      h('circle', { cx: 13, cy: 3, r: 1.3, fill: 'currentColor' }),
+      h('circle', { cx: 8, cy: 14, r: 1.3, fill: 'currentColor' }))
     }
 
     return {
       inject: ['slots', 'configForms'],
       apply(ctx) {
-        ctx.effect(() => ctx.configForms.whileServed([PKG], () =>
-          ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
-            name: 'plugins.bundle.config',
-            key: PKG,
-            order: 20,
+        ctx.effect(() => ctx.configForms.whileServed([PKG], () => {
+          const disposeSection = ctx.slots.inject('settings.section', () => ctx.slots.register({
+            name: 'settings.section',
+            id: 'providermux',
+            order: 12,
+            label: 'ProviderMux',
             inject: () => ({ form: ctx.configForms.get(PKG) }),
-          }, ProvidermuxConfig))),
-        'providermux-dsh:config-page')
+          }, ProvidermuxConfig))
+          const disposeIcon = ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+            name: 'settings.section.icon',
+            id: 'providermux',
+            order: 12,
+            label: 'ProviderMux',
+          }, ProvidermuxIcon))
+          return () => {
+            disposeIcon()
+            disposeSection()
+          }
+        }), 'providermux-dsh:settings')
       },
     }
   },
