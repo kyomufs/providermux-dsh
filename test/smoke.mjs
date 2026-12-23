@@ -636,7 +636,9 @@ async function testImagesOnTheWire() {
     assert.strictEqual(asked.length, 1, 'the image was not read from the attachment service')
     // The target is the route's budget, not the source size: a route that
     // asked for the original would send a provider more than it priced.
-    assert.strictEqual(asked[0].target.maxBytes, 1048576)
+    assert.strictEqual(asked[0].target.maxImageBytes, 1048576)
+    assert.strictEqual(asked[0].target.imageTargetBytes, 1048576)
+    assert.strictEqual(asked[0].target.maxBytes, undefined)
     assert.strictEqual(asked[0].target.width, 8)
 
     const content = sent.messages[0].content
