@@ -508,6 +508,26 @@ function testMessages() {
     )
     assert.strictEqual(messages[0].tool_calls[0].id, 'call_1')
     assert.strictEqual(messages[0].tool_calls[0].function.name, 'read')
+    assert.strictEqual(messages[0].tool_calls[0].function.arguments, '{"path":"/x"}')
+  })
+
+  check('a malformed historical tool call does not poison replay', () => {
+    // An interrupted upstream stream can leave a durable tool call whose
+    // arguments are only a prefix. Replaying that string makes every later
+    // request fail validation; only the wire copy is repaired.
+    const messages = serializeMessages(
+      [{ role: 'assistant', content: [
+        { type: 'tool-call', id: 'call_1', name: 'compress', arguments: '{"content": "truncated' },
+        { type: 'tool-call', id: 'call_2', name: 'read', arguments: '[]' },
+        { type: 'tool-call', id: 'call_3', name: 'write', arguments: '' },
+        { type: 'tool-call', id: 'call_4', name: 'read', arguments: '{"path":"/x"}' },
+      ] }],
+      '',
+    )
+    assert.deepStrictEqual(
+      messages[0].tool_calls.map((call) => call.function.arguments),
+      ['{}', '{}', '{}', '{"path":"/x"}'],
+    )
   })
 
   check('a tool result carries its identifier', () => {
@@ -680,13 +700,17 @@ async function testImagesOnTheWire() {
 
 async function testSse() {
   await checkAsync("text becomes a block", async () => {
-    const events = await drain(streamOf([frame({ choices: [{ delta: { content: "hello" } }] })]))
+    const events = await drain(streamOf([
+      frame({ choices: [{ delta: { content: "hello" }, finish_reason: "stop" }] }),
+    ]))
     const start = events.find((e) => e.type === "block-start")
     assert.ok(start, "no block opening")
     assert.strictEqual(start.blockType, "text")
   })
   await checkAsync("reasoning is separated from text", async () => {
-    const events = await drain(streamOf([frame({ choices: [{ delta: { reasoning_content: "thinking" } }] })]))
+    const events = await drain(streamOf([
+      frame({ choices: [{ delta: { reasoning_content: "thinking" }, finish_reason: "stop" }] }),
+    ]))
     assert.strictEqual(events.find((e) => e.type === "block-start").blockType, "reasoning")
   })
   await checkAsync("the stream ends with a finish marker", async () => {
@@ -697,7 +721,10 @@ async function testSse() {
   })
 
   await checkAsync("usage information comes through", async () => {
-    const events = await drain(streamOf([frame({ usage: { prompt_tokens: 10, completion_tokens: 5 } })]))
+    const events = await drain(streamOf([
+      frame({ usage: { prompt_tokens: 10, completion_tokens: 5 } }),
+      "data: [DONE]\n\n",
+    ]))
     assert.strictEqual(events.find((e) => e.type === "usage").usage.outputTokens, 5)
   })
 
@@ -710,7 +737,7 @@ async function testSse() {
   await checkAsync("a tool call closes as a contract-shaped block", async () => {
     const events = await drain(streamOf([
       frame({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name: "read", arguments: '{"path"' } }] } }] }),
-      frame({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ':"/x"}' } }] } }] }),
+      frame({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ':"/x"}' } }] }, finish_reason: "tool_calls" }] }),
     ]))
 
     const end = events.find((e) => e.type === "block-end" && e.block?.type === "tool-call")
@@ -733,7 +760,7 @@ async function testSse() {
   // turn survives.
   await checkAsync("an unnamed tool call is dropped, not closed", async () => {
     const events = await drain(streamOf([
-      frame({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { arguments: "{}" } }] } }] }),
+      frame({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { arguments: "{}" } }] }, finish_reason: "tool_calls" }] }),
     ]))
     const blocks = events.filter((e) => e.type === "block-end" && e.block?.type === "tool-call")
     assert.strictEqual(blocks.length, 0, "an unnamed tool call must not be closed")
@@ -745,7 +772,7 @@ async function testSse() {
   // shape, so a missing id fails the turn just as a missing name does.
   await checkAsync("a tool call without a service id still gets one", async () => {
     const events = await drain(streamOf([
-      frame({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "read", arguments: "{}" } }] } }] }),
+      frame({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "read", arguments: "{}" } }] }, finish_reason: "tool_calls" }] }),
     ]))
 
     const delta = events.find((e) => e.type === "tool-call-delta")
@@ -755,6 +782,68 @@ async function testSse() {
     assert.ok(end && typeof end.block.id === "string" && end.block.id.length > 0, "the block carries no id")
     // Both must agree, or the result cannot be correlated with its call.
     assert.strictEqual(end.block.id, delta.id, "the delta and the block disagree on the id")
+  })
+
+  await checkAsync("a stream cut before a terminal event fails without closing its tool call", async () => {
+    const events = []
+    let caught
+    try {
+      for await (const event of parseSse(streamOf([
+        frame({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name: "compress", arguments: '{"content": "truncated' } }] } }] }),
+      ]), undefined)) events.push(event)
+    } catch (error) {
+      caught = error
+    }
+    assert.ok(caught, "the truncated stream was accepted")
+    assert.strictEqual(caught.code, "TRANSPORT")
+    assert.ok(!events.some((e) => e.type === "block-end" && e.block?.type === "tool-call"))
+    assert.ok(!events.some((e) => e.type === "finish"), "a finish was synthesized for a cut stream")
+  })
+
+  await checkAsync("a terminal marker does not close truncated tool arguments", async () => {
+    let caught
+    try {
+      await drain(streamOf([
+        frame({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name: "compress", arguments: '{"content": "truncated' } }] } }] }),
+        "data: [DONE]\n\n",
+      ]))
+    } catch (error) {
+      caught = error
+    }
+    assert.ok(caught, "malformed tool arguments passed the terminal marker")
+    assert.strictEqual(caught.code, "TRANSPORT")
+  })
+
+  await checkAsync("invalid tool arguments fail even with a finish reason", async () => {
+    let caught
+    try {
+      await drain(streamOf([
+        frame({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name: "read", arguments: '{"path":' } }] }, finish_reason: "tool_calls" }] }),
+      ]))
+    } catch (error) {
+      caught = error
+    }
+    assert.ok(caught, "invalid tool arguments were closed")
+    assert.strictEqual(caught.code, "TRANSPORT")
+  })
+
+  await checkAsync("a complete tool call is closed by the end marker", async () => {
+    const events = await drain(streamOf([
+      frame({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name: "read", arguments: '{"path":"/x"}' } }] } }] }),
+      "data: [DONE]\n\n",
+    ]))
+    const end = events.find((e) => e.type === "block-end" && e.block?.type === "tool-call")
+    assert.ok(end, "the complete tool call was not closed")
+    assert.strictEqual(end.block.arguments, '{"path":"/x"}')
+    assert.strictEqual(events.find((e) => e.type === "finish").reason.kind, "stop")
+  })
+
+  await checkAsync("a max-tokens finish may drop an unfinished tool call", async () => {
+    const events = await drain(streamOf([
+      frame({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name: "compress", arguments: '{"content":' } }] }, finish_reason: "length" }] }),
+    ]))
+    assert.strictEqual(events.find((e) => e.type === "finish").reason.kind, "max-tokens")
+    assert.ok(!events.some((e) => e.type === "block-end" && e.block?.type === "tool-call"))
   })
 }
 
