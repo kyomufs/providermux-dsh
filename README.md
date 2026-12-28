@@ -62,6 +62,12 @@ address on the client's behalf. The bytes are read from the harness attachment
 service through the durable reference the message carries, once per attachment,
 and scaled into the route's image budget (4 Mpx, 1 MiB) without enlarging them.
 
+An image returned by a tool is carried in a user message immediately after the
+assistant's batch of tool results. The Chat Completions tool role is accepted
+with an array content, but the live gateway drops its `image_url` parts before
+the model sees them; moving the image out of the tool message is what makes
+tool screenshots visible. The tool message keeps its text and identifier.
+
 An image the harness marked `offloaded` is **not** re-sent: that flag is the
 harness's own decision to keep it out of the request, made when a previous
 attempt hit an image budget. The model sees a note in its place instead, so it

@@ -591,6 +591,40 @@ function testMessages() {
     assert.ok(messages[0].content.includes('image omitted'), messages[0].content)
   })
 
+  check('an image in a tool result is sent as a following user message', () => {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+    const messages = serializeMessages(
+      [
+        { role: 'assistant', content: [
+          { type: 'tool-call', id: 'call_1', name: 'read', arguments: '{"path":"/tmp/a.png"}' },
+        ] },
+        { role: 'tool', toolCallId: 'call_1', content: [
+          { type: 'text', text: 'read /tmp/a.png' },
+          { type: 'image', attachment: { attachmentId: 'sha256:abc', mediaType: 'image/png', width: 4, height: 4 } },
+        ] },
+      ],
+      '',
+      new Map([['sha256:abc', { mediaType: 'image/png', data: bytes }]]),
+    )
+
+    assert.strictEqual(messages.length, 3)
+    assert.strictEqual(messages[1].role, 'tool')
+    assert.strictEqual(messages[1].content, 'read /tmp/a.png')
+    assert.strictEqual(messages[2].role, 'user')
+    assert.ok(Array.isArray(messages[2].content), 'the tool image was dropped')
+    assert.ok(messages[2].content.some((part) => part.type === 'text' && part.text.includes('call_1')))
+    assert.ok(messages[2].content.some((part) => part.type === 'image_url'
+      && part.image_url.url === `data:image/png;base64,${bytes.toString('base64')}`))
+  })
+
+  check('an image in a tool result is collected for the attachment service', () => {
+    const refs = imageRefsOf([{
+      role: 'tool',
+      content: [{ type: 'image', attachment: { attachmentId: 'sha256:tool', width: 4, height: 4 } }],
+    }])
+    assert.deepStrictEqual(refs.map((ref) => ref.attachmentId), ['sha256:tool'])
+  })
+
   check('tool declarations are translated', () => {    const tools = serializeTools([{ name: 'read', description: 'read a file', parameters: { type: 'object' } }])
     assert.strictEqual(tools[0].function.name, 'read')
     assert.deepStrictEqual(tools[0].function.parameters, { type: 'object' })
@@ -632,7 +666,7 @@ async function testImagesOnTheWire() {
     let sent
     globalThis.fetch = async (_url, init) => {
       sent = JSON.parse(init.body)
-      return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: 'red' } }] })}\n\n`, {
+      return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: 'red' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`, {
         status: 200,
         headers: { 'content-type': 'text/event-stream' },
       })
@@ -693,6 +727,49 @@ async function testImagesOnTheWire() {
     } finally {
       globalThis.fetch = original
     }
+  })
+
+  await checkAsync('an image in a tool result reaches the model through the attachment service', async () => {
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0])
+    let asked = 0
+    const ctx = {
+      get: (name) => name !== 'attachments' ? undefined : {
+        async readImageRequest(ref, target) {
+          asked += 1
+          return { mediaType: 'image/jpeg', data: bytes, width: target.width, height: target.height }
+        },
+      },
+    }
+    const original = globalThis.fetch
+    let sent
+    globalThis.fetch = async (_url, init) => {
+      sent = JSON.parse(init.body)
+      return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: 'red' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+    try {
+      const messages = [
+        { role: 'assistant', content: [{ type: 'tool-call', id: 'call_1', name: 'read', arguments: '{}' }] },
+        { role: 'tool', toolCallId: 'call_1', content: [
+          { type: 'text', text: 'read a file' },
+          { type: 'image', attachment: { attachmentId: 'sha256:tool', width: 8, height: 4 } },
+        ] },
+      ]
+      for await (const _event of createStreamer({ provider: 'opencode', ctx }, { model: 'vl-free', messages })) {
+        // the events themselves are covered elsewhere
+      }
+    } finally {
+      globalThis.fetch = original
+    }
+
+    assert.strictEqual(asked, 1, 'the tool image was not read from the attachment service')
+    const last = sent.messages.at(-1)
+    assert.strictEqual(last.role, 'user')
+    assert.ok(Array.isArray(last.content), 'the tool image was dropped from the request')
+    assert.ok(last.content.some((part) => part.type === 'image_url'
+      && part.image_url.url === `data:image/jpeg;base64,${bytes.toString('base64')}`))
   })
 }
 
@@ -856,6 +933,7 @@ async function main() {
   testMessages()
   await testAdapterAsync()
   await testRefusalOnTheWire()
+  await testImagesOnTheWire()
   await testSse()
   report()
 }
