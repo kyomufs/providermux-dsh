@@ -367,6 +367,10 @@ function testRefusal() {
 
     const asked = buildBody(adapter, { model: 'm', messages: [], maxTokens: 1234 })
     assert.strictEqual(asked.max_tokens, 1234)
+
+    const tiered = buildBody(adapter, { model: 'm', messages: [], serviceTier: 'fast' })
+    assert.strictEqual(tiered.service_tier, 'fast')
+    assert.strictEqual('service_tier' in bare, false, 'a tier was sent without a choice')
   })
 }
 
@@ -452,6 +456,70 @@ async function testRefusalOnTheWire() {
 
 async function testAdapterAsync() {
   const adapter = createAdapter(stubCtx, 'opencode')
+
+  await checkAsync('declared service tiers become model selector choices', async () => {
+    const original = globalThis.fetch
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      data: [
+        {
+          id: 'chatgpt/gpt-6.2-sol',
+          name: 'GPT-6.2 Sol',
+          service_tiers: ['fast', 'ultrafast', 'fast'],
+        },
+        { id: 'chatgpt/plain', name: 'Plain', service_tiers: ['fast'] },
+      ],
+    }), { status: 200, headers: { 'content-type': 'application/json' } })
+    try {
+      const models = await createAdapter(stubCtx, 'chatgpt').listModels()
+      assert.deepStrictEqual(models.map((model) => model.id), [
+        'gpt-6.2-sol',
+        'gpt-6.2-sol@fast',
+        'gpt-6.2-sol@ultrafast',
+        'plain',
+        'plain@fast',
+      ])
+      assert.strictEqual(models[0].name, 'GPT-6.2 Sol (Standard)')
+      assert.strictEqual(models[1].name, 'GPT-6.2 Sol · Fast (1.5x)')
+      assert.strictEqual(models[2].name, 'GPT-6.2 Sol · Ultrafast (up to 4.5x)')
+      assert.strictEqual(models[3].name, 'Plain (Standard)')
+      assert.strictEqual(models[4].name, 'Plain · Fast (1.5x)')
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  await checkAsync('a selector tier sends the base model and explicit service_tier', async () => {
+    daemon.rememberCatalog({
+      data: [{ id: 'chatgpt/gpt-6.2-sol', name: 'GPT-6.2 Sol', service_tiers: ['fast', 'ultrafast'] }],
+    })
+    const original = globalThis.fetch
+    const bodies = []
+    globalThis.fetch = async (_url, init) => {
+      bodies.push(JSON.parse(init.body))
+      return new Response(
+        frame({ choices: [{ delta: { content: 'ok' } }] }) +
+        frame({ choices: [{ delta: {}, finish_reason: 'stop' }] }) +
+        'data: [DONE]\n\n',
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      )
+    }
+    try {
+      const tiered = await createAdapter(stubCtx, 'chatgpt').prepareCall('chatgpt', 'gpt-6.2-sol@fast')
+      assert.strictEqual(tiered.model.id, 'gpt-6.2-sol@fast')
+      for await (const _event of tiered.stream({ model: 'gpt-6.2-sol@fast', messages: [] })) {}
+      assert.strictEqual(bodies[0].model, 'chatgpt/gpt-6.2-sol')
+      assert.strictEqual(bodies[0].service_tier, 'fast')
+
+      const standard = await createAdapter(stubCtx, 'chatgpt').prepareCall('chatgpt', 'gpt-6.2-sol')
+      for await (const _event of standard.stream({ model: 'gpt-6.2-sol', messages: [] })) {}
+      assert.strictEqual('service_tier' in bodies[1], false, 'standard must leave the tier unset')
+
+      const adapter = createAdapter(stubCtx, 'chatgpt')
+      assert.strictEqual(adapter.modelChoice('gpt-6.2-sol@priority').model, 'gpt-6.2-sol@priority')
+    } finally {
+      globalThis.fetch = original
+    }
+  })
 
 // An unfamiliar model is resolved with what is known about it, which may be
   // nothing: the gateway may have announced it only just now, while the plugin

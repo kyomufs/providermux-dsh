@@ -54,6 +54,16 @@ did not declare is **omitted rather than filled in**: the harness validates
 these fields strictly, so a substitute number is either a rejection or a lie
 about a limit nobody knows.
 
+### Processing speed
+
+When `/v1/models` declares `service_tiers` for a model, the selector exposes
+the base choice as **Standard** and one choice per declared tier (`Fast (1.5x)`
+and `Ultrafast (up to 4.5x)` for the tiers defined by OpenAI). Choosing a tier
+is stored by the harness as the session's model, like any other model choice.
+The plugin sends the base model identifier together with `service_tier`; the
+Standard choice sends neither, leaving the provider's default in force.
+Tiers the gateway did not declare are never invented.
+
 ## Images
 
 A photo attached in the harness reaches the model as an `image_url` part with a
